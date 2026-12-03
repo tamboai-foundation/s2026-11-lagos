@@ -26,4 +26,5 @@ git checkout -b objectif-1/<prénom>-<tâche>
 
 ## Aide
 Posez vos questions à votre Team Lead, puis à la formation (contact@tamboai.co).
-- Test Git : bernadette
+- Test Git : Bernadette
+- Test Git : Jean-Marie OKOTCHE
