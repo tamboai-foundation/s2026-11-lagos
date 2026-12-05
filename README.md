@@ -35,4 +35,4 @@ Posez vos questions à votre Team Lead, puis à la formation (contact@tamboai.co
 - Test Git : Siham Bouzagrar- 
 - Test Git: Huzaifa Ijaz
 - Test Git: KLOUVI Kokou Jean-Paul
-
+- Test Git : koffi kouakou pacôme
