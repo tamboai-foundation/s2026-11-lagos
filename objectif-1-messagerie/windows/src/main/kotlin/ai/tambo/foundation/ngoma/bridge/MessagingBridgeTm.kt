@@ -150,29 +150,38 @@ class MessagingBridgeTm(private val account: AccountBridge) : MessagingBridge {
         }
     }
 
+
     // Reaction : un clic ajoute ma reaction, un second clic la retire.
     override fun react(messageId: Long, emoji: String) {
-        val meId = me() ?: return
+        val meId = me()
+        println("REACT demande : message=$messageId emoji=$emoji utilisateur=$meId")
+        if (meId == null) return
         TGate.data {
             try {
                 val m = MessageModel.tms.build { filter(it._id eq messageId) }.firstOrNull()
                 val u = UserModel.tms.build { filter(it._id eq meId) }.firstOrNull()
+                println("REACT message trouve=${m != null} utilisateur trouve=${u != null}")
                 if (m != null && u != null) {
-                    val existing = ReactionModel.tms.build {
-                        filter((it.message eq m) and (it.user eq u) and (it.emoji eq emoji))
-                    }.firstOrNull()
+                    val onMessage = ReactionModel.tms.build { filter(it.message eq m) }
+                    println("REACT reactions sur ce message : ${onMessage.size}")
+                    val existing = onMessage
+                        .firstOrNull { r -> r.emoji_ == emoji && r.user.available() && r.user_._id_ == meId }
+                    println("REACT la mienne existe deja : ${existing != null}")
                     if (existing != null) {
                         existing.delete()
+                        println("REACT supprimee")
                     } else {
                         val r = ReactionModel()
                         r.message_ = m
                         r.user_ = u
                         r.emoji_ = emoji
                         r.save()
+                        println("REACT ajoutee")
                     }
                     refreshMessages(conversationOf(m))
                 }
             } catch (e: Throwable) {
+                println("REACT erreur : $e")
                 e.printStackTrace()
             }
         }
@@ -186,11 +195,11 @@ class MessagingBridgeTm(private val account: AccountBridge) : MessagingBridge {
                     change(c)
                     c.update()
                 }
+                refreshConversations()
             } catch (e: Throwable) {
                 e.printStackTrace()
             }
         }
-        refreshConversations()
     }
 
     override fun markRead(conversationId: Long) = updateConversation(conversationId) { it.unread_ = 0L }
