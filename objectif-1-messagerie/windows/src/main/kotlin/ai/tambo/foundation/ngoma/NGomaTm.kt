@@ -1,6 +1,14 @@
 package ai.tambo.foundation.ngoma
 
+import ai.tambo.foundation.ngoma.models.CommentLikeModel
+import ai.tambo.foundation.ngoma.models.CommentModel
+import ai.tambo.foundation.ngoma.models.ConversationModel
+import ai.tambo.foundation.ngoma.models.MessageModel
 import ai.tambo.foundation.ngoma.models.Note
+import ai.tambo.foundation.ngoma.models.PostLikeModel
+import ai.tambo.foundation.ngoma.models.PostModel
+import ai.tambo.foundation.ngoma.models.ReactionModel
+import ai.tambo.foundation.ngoma.models.UserModel
 import ai.tambo.tmodeler.db.Tdb
 import ai.tambo.tmodeler.extension.synchronization.core.TServerConfigBase
 import ai.tambo.tmodeler.modeler.TModeler
@@ -8,7 +16,7 @@ import java.io.File
 
 object NGomaTm {
     // Incrémenter pour repartir d'une base vide.
-    const val DB_VERSION = 1
+    const val DB_VERSION = 2
 
     fun start() {
         File("./data/").mkdirs()
@@ -22,5 +30,14 @@ object NGomaTm {
                 .start()!!
         )
         Note.tms.commit()
+        // Nos modèles : les fiches référencées d'abord.
+        UserModel.tms.commit()
+        ConversationModel.tms.commit()
+        MessageModel.tms.commit()
+        ReactionModel.tms.commit()
+        PostModel.tms.commit()
+        CommentModel.tms.commit()
+        PostLikeModel.tms.commit()
+        CommentLikeModel.tms.commit()
     }
 }
