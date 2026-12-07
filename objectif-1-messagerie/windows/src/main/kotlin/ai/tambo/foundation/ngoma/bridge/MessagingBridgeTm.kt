@@ -186,17 +186,20 @@ class MessagingBridgeTm(private val account: AccountBridge) : MessagingBridge {
             }
         }
     }
-
     private fun updateConversation(id: Long, change: (ConversationModel) -> Unit) {
+        println("CONV demande : id=$id")
         TGate.data {
             try {
                 val c = ConversationModel.tms.build { filter(it._id eq id) }.firstOrNull()
+                println("CONV trouvee=${c != null}")
                 if (c != null) {
                     change(c)
                     c.update()
+                    println("CONV apres : epinglee=${c.pinned_} archivee=${c.archived_} sourdine=${c.muted_}")
                 }
                 refreshConversations()
             } catch (e: Throwable) {
+                println("CONV erreur : $e")
                 e.printStackTrace()
             }
         }
