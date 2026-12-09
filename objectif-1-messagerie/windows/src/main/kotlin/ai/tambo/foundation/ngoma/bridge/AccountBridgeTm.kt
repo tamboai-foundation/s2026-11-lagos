@@ -2,6 +2,11 @@ package ai.tambo.foundation.ngoma.bridge
 
 import ai.tambo.foundation.ngoma.models.SessionModel
 import ai.tambo.foundation.ngoma.models.UserModel
+// TODO — purge des likes à la suppression de compte :
+// décommenter ces imports une fois le nom du champ utilisateur confirmé
+// (userId_, authorId_, ownerId_…) dans PostLikeModel / CommentLikeModel.
+// import ai.tambo.foundation.ngoma.models.PostLikeModel
+// import ai.tambo.foundation.ngoma.models.CommentLikeModel
 import ai.tambo.tmodeler.field.operation.*
 import ai.tambo.tmodeler.ms.ext.*
 import ai.tambo.tmodeler.scheduler.TGate
@@ -30,7 +35,10 @@ class AccountBridgeTm : AccountBridge {
     private fun refreshUsers() {
         TGate.data {
             try {
-                all.value = UserModel.tms.all().map { it.toUser() }
+                // Masquer les utilisateurs anonymisés de l'onglet Personnes.
+                all.value = UserModel.tms.all()
+                    .filterNot { it.identifier_.startsWith("deleted_") }
+                    .map { it.toUser() }
             } catch (e: Throwable) {
                 e.printStackTrace()
             }
@@ -45,10 +53,14 @@ class AccountBridgeTm : AccountBridge {
                 val id = saved?.userId_ ?: 0L
                 var found: User? = null
                 if (id != 0L) {
-                    found = UserModel.tms.build { filter(it._id eq id) }.firstOrNull()?.toUser()
+                    found = UserModel.tms.build { filter(it._id eq id) }.firstOrNull()
+                        // Ne jamais restaurer un compte anonymisé.
+                        ?.takeIf { !it.identifier_.startsWith("deleted_") }
+                        ?.toUser()
                 }
                 result.complete(found)
             } catch (e: Throwable) {
+                e.printStackTrace()
                 result.complete(null)
             }
         }
@@ -58,13 +70,21 @@ class AccountBridgeTm : AccountBridge {
     }
 
     override suspend fun login(identifier: String, password: String): User {
-        val clean = identifier.trim()
+        // Normalisation trim + lowercase : unicité insensible à la casse
+        // ("TEST1" et "test1" désignent le même compte).
+        val clean = identifier.trim().lowercase()
+        require(clean.isNotBlank()) { "L'identifiant est obligatoire" }
+
         val result = CompletableDeferred<User>()
         TGate.data {
             try {
                 val found = UserModel.tms.build { filter(it.identifier eq clean) }.firstOrNull()
+                // Un compte anonymisé a passwordHash_ = "" → verifyPassword renvoie false
+                // → même message que "mauvais mot de passe" (pas de fuite d'information).
                 if (found == null || !verifyPassword(password, found.passwordHash_)) {
-                    result.completeExceptionally(IllegalStateException("Identifiant ou mot de passe incorrect"))
+                    result.completeExceptionally(
+                        IllegalStateException("Identifiant ou mot de passe incorrect")
+                    )
                 } else {
                     result.complete(found.toUser())
                 }
@@ -80,17 +100,22 @@ class AccountBridgeTm : AccountBridge {
     }
 
     override suspend fun register(name: String, identifier: String, password: String): User {
-        val cleanId = identifier.trim()
+        // Normalisation trim + lowercase.
+        val cleanId = identifier.trim().lowercase()
         val cleanName = name.trim().ifBlank { cleanId }
         require(cleanId.isNotBlank()) { "L'identifiant est obligatoire" }
         require(password.isNotEmpty()) { "Le mot de passe est obligatoire" }
         val hash = hashPassword(password)
+
         val result = CompletableDeferred<User>()
         TGate.data {
             try {
+                // Unicité sur l'identifiant normalisé.
                 val existing = UserModel.tms.build { filter(it.identifier eq cleanId) }
                 if (existing.isNotEmpty()) {
-                    result.completeExceptionally(IllegalStateException("Cet identifiant est deja utilise"))
+                    result.completeExceptionally(
+                        IllegalStateException("Cet identifiant est déjà utilisé")
+                    )
                 } else {
                     val m = UserModel()
                     m.name_ = cleanName
@@ -136,7 +161,9 @@ class AccountBridgeTm : AccountBridge {
             }
         }
         state.value = me.copy(name = newName, bio = newBio)
-        all.value = all.value.map { if (it.id == me.id) it.copy(name = newName, bio = newBio) else it }
+        all.value = all.value.map {
+            if (it.id == me.id) it.copy(name = newName, bio = newBio) else it
+        }
     }
 
     override suspend fun deleteAccount() {
@@ -145,7 +172,25 @@ class AccountBridgeTm : AccountBridge {
         val done = CompletableDeferred<Unit>()
         TGate.data {
             try {
-                UserModel.tms.build { filter(it._id eq localId) }.firstOrNull()?.delete()
+                // Anonymisation transactionnelle au lieu de la suppression physique.
+                // Conserve l'entrée UserModel pour que les Post/Comment/Message liés
+                // restent valides (author.available() == true).
+                val m = UserModel.tms.build { filter(it._id eq localId) }.firstOrNull()
+                if (m != null) {
+                    m.name_ = "Utilisateur supprimé"
+                    m.bio_ = ""
+                    m.identifier_ = "deleted_$localId"
+                    m.passwordHash_ = ""
+                    m.update()
+
+                    // TODO — purge des likes associés, dans la même transaction.
+                    // Décommenter une fois le nom du champ utilisateur confirmé.
+                    //
+                    // PostLikeModel.tms.build { filter(it.userId_ eq localId) }
+                    //     .forEach { it.delete() }
+                    // CommentLikeModel.tms.build { filter(it.userId_ eq localId) }
+                    //     .forEach { it.delete() }
+                }
             } catch (e: Throwable) {
                 e.printStackTrace()
             } finally {
@@ -161,9 +206,17 @@ class AccountBridgeTm : AccountBridge {
         val done = CompletableDeferred<Unit>()
         TGate.data {
             try {
-                val s = SessionModel.tms.all().firstOrNull() ?: SessionModel()
-                s.userId_ = userId
-                s.save()
+                // Si une session existe déjà, la mettre à jour au lieu
+                // d'en recréer une (évite les conflits de clé primaire).
+                val existing = SessionModel.tms.all().firstOrNull()
+                if (existing != null) {
+                    existing.userId_ = userId
+                    existing.update()
+                } else {
+                    val s = SessionModel()
+                    s.userId_ = userId
+                    s.save()
+                }
             } catch (e: Throwable) {
                 e.printStackTrace()
             } finally {
@@ -202,7 +255,7 @@ private fun hashPassword(password: String): String {
 
 private fun verifyPassword(password: String, stored: String): Boolean {
     val parts = stored.split(":")
-    if (parts.size != 2) return false
+    if (parts.size != 2) return false   // couvre le cas passwordHash_ = "" (compte anonymisé)
     val dec = Base64.getDecoder()
     val salt = dec.decode(parts[0])
     val expected = dec.decode(parts[1])
