@@ -154,52 +154,41 @@ class MessagingBridgeTm(private val account: AccountBridge) : MessagingBridge {
     // Reaction : un clic ajoute ma reaction, un second clic la retire.
     override fun react(messageId: Long, emoji: String) {
         val meId = me()
-        println("REACT demande : message=$messageId emoji=$emoji utilisateur=$meId")
         if (meId == null) return
         TGate.data {
             try {
                 val m = MessageModel.tms.build { filter(it._id eq messageId) }.firstOrNull()
                 val u = UserModel.tms.build { filter(it._id eq meId) }.firstOrNull()
-                println("REACT message trouve=${m != null} utilisateur trouve=${u != null}")
                 if (m != null && u != null) {
                     val onMessage = ReactionModel.tms.build { filter(it.message eq m) }
-                    println("REACT reactions sur ce message : ${onMessage.size}")
                     val existing = onMessage
                         .firstOrNull { r -> r.emoji_ == emoji && r.user.available() && r.user_._id_ == meId }
-                    println("REACT la mienne existe deja : ${existing != null}")
                     if (existing != null) {
                         existing.delete()
-                        println("REACT supprimee")
                     } else {
                         val r = ReactionModel()
                         r.message_ = m
                         r.user_ = u
                         r.emoji_ = emoji
                         r.save()
-                        println("REACT ajoutee")
                     }
                     refreshMessages(conversationOf(m))
                 }
             } catch (e: Throwable) {
-                println("REACT erreur : $e")
                 e.printStackTrace()
             }
         }
     }
     private fun updateConversation(id: Long, change: (ConversationModel) -> Unit) {
-        println("CONV demande : id=$id")
         TGate.data {
             try {
                 val c = ConversationModel.tms.build { filter(it._id eq id) }.firstOrNull()
-                println("CONV trouvee=${c != null}")
                 if (c != null) {
                     change(c)
                     c.update()
-                    println("CONV apres : epinglee=${c.pinned_} archivee=${c.archived_} sourdine=${c.muted_}")
                 }
                 refreshConversations()
             } catch (e: Throwable) {
-                println("CONV erreur : $e")
                 e.printStackTrace()
             }
         }
