@@ -179,7 +179,7 @@ fun HomeScreen(
                     Text("Sélectionnez une conversation", color = NColors.Secondary)
                 }
             } else {
-                ConversationScreen(conv, messaging)
+                ConversationScreen(conv, messaging, user?.id ?: -1)
             }
         }
     }
@@ -251,7 +251,7 @@ private fun ConversationRow(c: Conversation, messaging: MessagingBridge, selecte
 }
 
 @Composable
-fun ConversationScreen(conv: Conversation, messaging: MessagingBridge) {
+fun ConversationScreen(conv: Conversation, messaging: MessagingBridge, currentUserId: Int) {
     val messages by messaging.messages(conv.id).collectAsState()
     var input by remember(conv.id) { mutableStateOf("") }
     var replyTo by remember(conv.id) { mutableStateOf<Message?>(null) }
@@ -304,12 +304,12 @@ fun ConversationScreen(conv: Conversation, messaging: MessagingBridge) {
             contentPadding = PaddingValues(vertical = 12.dp),
         ) {
             items(messages, key = { it.id }) { m ->
-                val mine = m.authorId == 1
+                val mine = m.authorId == currentUserId
                 val quoted = m.replyToId?.let { rid -> messages.firstOrNull { it.id == rid } }
                 Box(Modifier.fillMaxWidth(), contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart) {
                     Column(horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
                         Column(
-                            Modifier.widthIn(max = 460.dp)
+                            .\gradlew.bat compileKotlin             Modifier.widthIn(max = 460.dp)
                                 .clip(RoundedCornerShape(16.dp))
                                 .background(if (mine) NColors.Brand else MaterialTheme.colors.surface)
                                 .clickable(enabled = !m.deleted) { menuFor = m.id }
