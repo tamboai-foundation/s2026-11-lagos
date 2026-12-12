@@ -103,6 +103,8 @@ class MessagingBridgeTm(private val account: AccountBridge) : MessagingBridge {
                     m.text_ = clean
                     m.time_ = nowAsLocalDateTime()
                     m.save()
+                    conv.unread_ = conv.unread_ + 1L
+                    conv.update()
                 }
             } catch (e: Throwable) {
                 e.printStackTrace()
