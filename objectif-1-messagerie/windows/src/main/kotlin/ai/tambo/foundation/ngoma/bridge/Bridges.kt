@@ -25,6 +25,7 @@ data class Conversation(
     val pinned: Boolean = false,
     val muted: Boolean = false,
     val archived: Boolean = false,
+    val lastMessage: Message? = null,
 )
 
 /** Interface UI <-> TModeler pour le compte. Remplacer le mock par une implémentation TModeler. */
@@ -248,6 +249,7 @@ class MessagingBridgeMock : MessagingBridge {
     private fun seed(conv: Long, author: Int, text: String, time: Long) {
         all += Message(nextId++, conv, author, text, time)
         flow(conv).value = all.filter { it.conversationId == conv }
+        touch(conv)
     }
 
     private fun flow(id: Long) = perConversation.getOrPut(id) { MutableStateFlow(emptyList()) }
@@ -262,13 +264,18 @@ class MessagingBridgeMock : MessagingBridge {
         all.lastOrNull { it.conversationId == conversationId && !it.deleted }
 
     override fun send(conversationId: Long, text: String, replyToId: Long?) {
-        all += Message(nextId++, conversationId, me, text, System.currentTimeMillis(), replyToId)
+        val clean = text.trim()
+        if (clean.isEmpty()) return
+        all += Message(nextId++, conversationId, me, clean, System.currentTimeMillis(), replyToId)
         publish(conversationId)
         touch(conversationId)
     }
 
     private fun touch(conversationId: Long) {
-        convs.value = convs.value.toList()
+        val latest = lastMessage(conversationId)
+        convs.value = convs.value.map {
+            if (it.id == conversationId) it.copy(lastMessage = latest) else it
+        }
     }
 
     private fun update(id: Long, f: (Message) -> Message) {

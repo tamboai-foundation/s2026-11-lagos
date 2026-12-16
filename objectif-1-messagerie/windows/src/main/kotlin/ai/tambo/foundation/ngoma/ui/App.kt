@@ -157,6 +157,7 @@ fun HomeScreen(
 ) {
     val scope = rememberCoroutineScope()
     val user by account.user.collectAsState()
+    val users by account.users.collectAsState()
     val convs by messaging.conversations.collectAsState()
     var selected by remember { mutableStateOf<Long?>(null) }
     var query by remember { mutableStateOf("") }
@@ -168,6 +169,11 @@ fun HomeScreen(
             selected = convs.firstOrNull { it.title == openChatWith }?.id ?: messaging.createConversation(openChatWith)
             onChatOpened()
         }
+    }
+    LaunchedEffect(selected, convs.firstOrNull { it.id == selected }?.unread) {
+        val id = selected
+        val unread = convs.firstOrNull { it.id == id }?.unread ?: 0
+        if (id != null && unread > 0) messaging.markRead(id)
     }
 
     val shown = convs
@@ -214,7 +220,6 @@ fun HomeScreen(
                 items(shown, key = { it.id }) { c ->
                     ConversationRow(c, messaging, c.id == selected) {
                         selected = c.id
-                        messaging.markRead(c.id)
                     }
                 }
             }
@@ -228,7 +233,7 @@ fun HomeScreen(
                     Text("Sélectionnez une conversation", color = NColors.Secondary)
                 }
             } else {
-                ConversationScreen(conv, messaging)
+                ConversationScreen(conv, messaging, user?.id, users)
             }
         }
     }
@@ -262,9 +267,12 @@ internal fun Avatar(name: String, size: Int) {
 
 internal fun hour(t: Long): String = SimpleDateFormat("HH:mm").format(Date(t))
 
+internal fun messageAuthorLabel(authorId: Int, currentUserId: Int?, users: List<User>): String =
+    if (authorId == currentUserId) "Vous" else users.firstOrNull { it.id == authorId }?.name ?: "Utilisateur"
+
 @Composable
 private fun ConversationRow(c: Conversation, messaging: MessagingBridge, selected: Boolean, onClick: () -> Unit) {
-    val last = messaging.lastMessage(c.id)
+    val last = c.lastMessage
     Row(
         Modifier.fillMaxWidth()
             .background(if (selected) NColors.Brand50 else Color.Transparent)
@@ -300,7 +308,7 @@ private fun ConversationRow(c: Conversation, messaging: MessagingBridge, selecte
 }
 
 @Composable
-fun ConversationScreen(conv: Conversation, messaging: MessagingBridge) {
+fun ConversationScreen(conv: Conversation, messaging: MessagingBridge, currentUserId: Int?, users: List<User>) {
     val messages by messaging.messages(conv.id).collectAsState()
     var input by remember(conv.id) { mutableStateOf("") }
     var replyTo by remember(conv.id) { mutableStateOf<Message?>(null) }
@@ -353,8 +361,9 @@ fun ConversationScreen(conv: Conversation, messaging: MessagingBridge) {
             contentPadding = PaddingValues(vertical = 12.dp),
         ) {
             items(messages, key = { it.id }) { m ->
-                val mine = m.authorId == 1
+                val mine = m.authorId == currentUserId
                 val quoted = m.replyToId?.let { rid -> messages.firstOrNull { it.id == rid } }
+                val author = messageAuthorLabel(m.authorId, currentUserId, users)
                 Box(Modifier.fillMaxWidth(), contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart) {
                     Column(horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
                         Column(
@@ -365,6 +374,13 @@ fun ConversationScreen(conv: Conversation, messaging: MessagingBridge) {
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
                         ) {
                             val fg = if (mine) Color.White else MaterialTheme.colors.onSurface
+                            Text(
+                                author,
+                                color = fg.copy(alpha = 0.75f),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(bottom = 3.dp),
+                            )
                             if (quoted != null) {
                                 Text(
                                     quoted.text.ifEmpty { "Message supprimé" },

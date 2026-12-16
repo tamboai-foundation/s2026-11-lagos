@@ -11,7 +11,7 @@ repositories {
 }
 
 kotlin {
-    jvmToolchain(21)
+    jvmToolchain(17)
     compilerOptions { freeCompilerArgs.add("-Xcontext-receivers") }
 }
 
@@ -22,6 +22,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.6.3")
     implementation("org.jetbrains.kotlinx:kotlinx-datetime:0.5.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.8.0")
+    testImplementation(kotlin("test"))
 }
 
 application { mainClass.set("ai.tambo.foundation.ngoma.MainKt") }

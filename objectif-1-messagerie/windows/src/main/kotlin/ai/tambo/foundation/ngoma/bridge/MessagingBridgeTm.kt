@@ -45,7 +45,7 @@ class MessagingBridgeTm(private val account: AccountBridge) : MessagingBridge {
                     val last = msgs.lastOrNull { !it.deleted_ }
                     if (last != null) lastMessages[cid] = last.toMessage(emptyMap()) else lastMessages.remove(cid)
                 }
-                convs.value = rows.map { it.toConversation() }
+                convs.value = rows.map { it.toConversation(lastMessages[it._id_]) }
             } catch (e: Throwable) {
                 e.printStackTrace()
             }
@@ -103,15 +103,13 @@ class MessagingBridgeTm(private val account: AccountBridge) : MessagingBridge {
                     m.text_ = clean
                     m.time_ = nowAsLocalDateTime()
                     m.save()
-                    conv.unread_ = conv.unread_ + 1L
-                    conv.update()
+                    refreshMessages(conversationId)
+                    refreshConversations()
                 }
             } catch (e: Throwable) {
                 e.printStackTrace()
             }
         }
-        refreshMessages(conversationId)
-        refreshConversations()
     }
 
     override fun edit(messageId: Long, text: String) {
@@ -219,10 +217,10 @@ class MessagingBridgeTm(private val account: AccountBridge) : MessagingBridge {
     }
 }
 
-private fun ConversationModel.toConversation(): Conversation =
+private fun ConversationModel.toConversation(lastMessage: Message?): Conversation =
     Conversation(
         id = _id_, title = title_, unread = unread_.toInt(),
-        pinned = pinned_, muted = muted_, archived = archived_,
+        pinned = pinned_, muted = muted_, archived = archived_, lastMessage = lastMessage,
     )
 
 private fun MessageModel.toMessage(reactions: Map<String, Int>): Message =
