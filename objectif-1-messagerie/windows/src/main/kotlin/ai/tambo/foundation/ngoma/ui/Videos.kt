@@ -5,6 +5,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -126,6 +127,7 @@ fun VideosScreen(account: AccountBridge, video: VideoBridge) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun PostPage(post: Post, author: String, video: VideoBridge, onComments: () -> Unit, modifier: Modifier) {
     val comments by video.comments(post.id).collectAsState()
@@ -134,7 +136,16 @@ private fun PostPage(post: Post, author: String, video: VideoBridge, onComments:
     val (a, b) = gradientOf(post)
     val liked = ME in post.likes
 
-    Box(modifier.background(Brush.linearGradient(listOf(a, b)))) {
+    Box(
+        modifier
+            .background(Brush.linearGradient(listOf(a, b)))
+            .combinedClickable(
+                onClick = {},
+                onDoubleClick = {
+                    video.toggleLike(post.id)
+                }
+            )
+    ) {
         Column(Modifier.align(Alignment.Center).padding(horizontal = 80.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             if (post.mediaPath.isNotBlank()) {
                 val image = remember(post.mediaPath) { loadPhoto(post.mediaPath) }
