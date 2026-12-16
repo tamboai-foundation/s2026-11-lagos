@@ -20,6 +20,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -62,34 +63,83 @@ fun AuthScreen(account: AccountBridge, onDone: () -> Unit) {
     var id by remember { mutableStateOf("") }
     var pwd by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    // 🔧 CORRECTIF : état local pour afficher l'erreur sans crash ni dialogue système.
+    var error by remember { mutableStateOf<String?>(null) }
+
+    // Réinitialise l'erreur quand on bascule entre "Connexion" et "Créer un compte".
+    LaunchedEffect(register) { error = null }
 
     Box(Modifier.fillMaxSize().background(NColors.Bg), contentAlignment = Alignment.Center) {
         Card(Modifier.width(400.dp), shape = RoundedCornerShape(20.dp), elevation = 4.dp) {
             Column(Modifier.padding(32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text("NGoma", color = NColors.Brand, fontSize = 32.sp, fontWeight = FontWeight.Bold)
                 Text(if (register) "Créer un compte" else "Connexion", color = NColors.Secondary)
+
                 if (register) {
-                    OutlinedTextField(name, { name = it }, label = { Text("Nom") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(
+                        name, { name = it; error = null },
+                        label = { Text("Nom") }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
-                OutlinedTextField(id, { id = it }, label = { Text("Téléphone ou e-mail") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(
-                    pwd, { pwd = it }, label = { Text("Mot de passe") }, singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(),
+                    id, { id = it; error = null },
+                    label = { Text("Téléphone ou e-mail") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
                 )
+                OutlinedTextField(
+                    pwd, { pwd = it; error = null },
+                    label = { Text("Mot de passe") }, singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                // 🔧 CORRECTIF : affichage propre de l'erreur en rouge.
+                error?.let { msg ->
+                    Text(
+                        msg,
+                        color = MaterialTheme.colors.error,
+                        fontSize = 13.sp,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
                 Button(
                     enabled = !busy,
                     modifier = Modifier.fillMaxWidth().height(48.dp),
                     shape = RoundedCornerShape(12.dp),
                     onClick = {
+                        // 🔧 CORRECTIF : validation minimale côté UI pour éviter les appels inutiles.
+                        if (id.isBlank() || pwd.isBlank()) {
+                            error = "Identifiant et mot de passe requis."
+                            return@Button
+                        }
+                        error = null
                         busy = true
                         scope.launch {
-                            if (register) account.register(name, id, pwd) else account.login(id, pwd)
-                            busy = false
-                            onDone()
+                            try {
+                                if (register) account.register(name, id, pwd)
+                                else account.login(id, pwd)
+                                // Succès : on appelle onDone() avant le finally (le finally ne fait que libérer busy).
+                                onDone()
+                            } catch (e: CancellationException) {
+                                // Ne pas avaler l'annulation de la coroutine : on la laisse remonter.
+                                throw e
+                            } catch (e: Throwable) {
+                                // 🔧 CORRECTIF : interception de toute exception métier (identifiant déjà pris,
+                                // identifiant vide, mauvais mot de passe…) — plus de crash, plus de dialogue système.
+                                error = e.message?.takeIf { it.isNotBlank() } ?: "Une erreur est survenue."
+                            } finally {
+                                busy = false
+                            }
                         }
                     },
                 ) { Text(if (register) "S'inscrire" else "Se connecter") }
-                TextButton(onClick = { register = !register }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+
+                TextButton(
+                    onClick = { register = !register; error = null },
+                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                ) {
                     Text(if (register) "J'ai déjà un compte" else "Créer un compte")
                 }
                 Text("Mode démo : tout identifiant est accepté.", color = NColors.Grey, fontSize = 12.sp)
@@ -113,7 +163,6 @@ fun HomeScreen(
     var filter by remember { mutableStateOf(Filter.All) }
     var newDialog by remember { mutableStateOf(false) }
 
-    // « Écrire un message » depuis l'écran Personnes : ouvre la conversation de cette personne (la crée si besoin).
     LaunchedEffect(openChatWith) {
         if (openChatWith != null) {
             selected = convs.firstOrNull { it.title == openChatWith }?.id ?: messaging.createConversation(openChatWith)
