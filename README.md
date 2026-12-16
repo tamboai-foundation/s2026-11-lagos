@@ -38,3 +38,4 @@ Posez vos questions à votre Team Lead, puis à la formation (contact@tamboai.co
 - Test Git : koffi kouakou pacôme
 - Test Git : Guy Fleury MANIRAKIZA
 - Test Git : Ashley Jessie TATNKAM
+- Test Git : Mouhameth Diop
