@@ -31,6 +31,14 @@ import androidx.compose.ui.unit.sp
 import java.awt.FileDialog
 import java.awt.Frame
 import java.io.File
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.TextRange
 
 private val gradients = listOf(
     Color(0xFFF43F5E) to Color(0xFFFB923C),
@@ -111,10 +119,27 @@ fun VideosScreen(account: AccountBridge, video: VideoBridge) {
 
         val open = commentsFor
         if (open != null) {
-            Row(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.4f)).clickable { commentsFor = null }) {
-                Spacer(Modifier.weight(1f))
-                Box(Modifier.width(420.dp).fillMaxHeight().background(MaterialTheme.colors.surface).clickable(enabled = false) {}) {
-                    CommentsPanel(open, account, video) { commentsFor = null }
+            Row(
+                Modifier.fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.4f))
+            ) {
+                // Arrière-plan : seul cet espace ferme le panneau.
+                Spacer(
+                    Modifier.weight(1f)
+                        .fillMaxHeight()
+                        .clickable { commentsFor = null }
+                )
+
+                // Panneau des commentaires : aucune action de fermeture
+                // liée aux clics ou aux événements clavier sur ce conteneur.
+                Box(
+                    Modifier.width(420.dp)
+                        .fillMaxHeight()
+                        .background(MaterialTheme.colors.surface)
+                ) {
+                    CommentsPanel(open, account, video) {
+                        commentsFor = null
+                    }
                 }
             }
         }
@@ -207,19 +232,29 @@ private fun PostPage(post: Post, author: String, video: VideoBridge, onComments:
 private fun CommentsPanel(postId: Long, account: AccountBridge, video: VideoBridge, onClose: () -> Unit) {
     val all by video.comments(postId).collectAsState()
     val users by account.users.collectAsState()
-    var text by remember { mutableStateOf("") }
+    var input by remember { mutableStateOf(TextFieldValue()) }
     var replyTo by remember { mutableStateOf<PostComment?>(null) }
     var editing by remember { mutableStateOf<PostComment?>(null) }
+
     fun name(id: Int) = users.firstOrNull { it.id == id }?.name ?: "Utilisateur"
+
     val visible = all.filter { !it.deleted || all.any { r -> r.parentId == it.id && !r.deleted } }
     val roots = visible.filter { it.parentId == null }
 
     fun submit() {
-        val value = text.trim()
+        val value = input.text.trim()
         if (value.isEmpty()) return
+
         val e = editing
-        if (e != null) video.editComment(e.id, value) else video.addComment(postId, value, replyTo?.let { it.parentId ?: it.id })
-        text = ""; replyTo = null; editing = null
+        if (e != null) {
+            video.editComment(e.id, value)
+        } else {
+            video.addComment(postId, value, replyTo?.let { it.parentId ?: it.id })
+        }
+
+        input = TextFieldValue()
+        replyTo = null
+        editing = null
     }
 
     @Composable
@@ -227,22 +262,62 @@ private fun CommentsPanel(postId: Long, account: AccountBridge, video: VideoBrid
         Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
             Avatar(name(c.authorId), 32)
             Spacer(Modifier.width(10.dp))
+
             Column(Modifier.weight(1f)) {
                 Row {
                     Text(name(c.authorId), fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     Spacer(Modifier.width(6.dp))
-                    Text(timeAgo(c.time) + if (c.edited) " · modifié" else "", color = NColors.Secondary, fontSize = 12.sp)
+                    Text(
+                        timeAgo(c.time) + if (c.edited) " · modifié" else "",
+                        color = NColors.Secondary,
+                        fontSize = 12.sp
+                    )
                 }
+
                 if (c.deleted) {
                     Text("Commentaire supprimé", color = NColors.Secondary, fontSize = 14.sp)
                 } else {
                     Text(c.text, fontSize = 14.sp)
-                    Row(Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Text((if (ME in c.likes) "❤️" else "🤍") + " ${c.likes.size}", fontSize = 12.sp, color = NColors.Secondary, modifier = Modifier.clickable { video.toggleCommentLike(c.id) })
-                        Text("Répondre", fontSize = 12.sp, color = NColors.Secondary, modifier = Modifier.clickable { replyTo = c; editing = null })
+
+                    Row(
+                        Modifier.padding(top = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Text(
+                            (if (ME in c.likes) "❤️" else "🤍") + " ${c.likes.size}",
+                            fontSize = 12.sp,
+                            color = NColors.Secondary,
+                            modifier = Modifier.clickable { video.toggleCommentLike(c.id) }
+                        )
+
+                        Text(
+                            "Répondre",
+                            fontSize = 12.sp,
+                            color = NColors.Secondary,
+                            modifier = Modifier.clickable {
+                                replyTo = c
+                                editing = null
+                            }
+                        )
+
                         if (c.authorId == ME) {
-                            Text("Modifier", fontSize = 12.sp, color = NColors.Secondary, modifier = Modifier.clickable { editing = c; replyTo = null; text = c.text })
-                            Text("Supprimer", fontSize = 12.sp, color = NColors.Negative, modifier = Modifier.clickable { video.removeComment(c.id) })
+                            Text(
+                                "Modifier",
+                                fontSize = 12.sp,
+                                color = NColors.Secondary,
+                                modifier = Modifier.clickable {
+                                    editing = c
+                                    replyTo = null
+                                    input = TextFieldValue(c.text)
+                                }
+                            )
+
+                            Text(
+                                "Supprimer",
+                                fontSize = 12.sp,
+                                color = NColors.Negative,
+                                modifier = Modifier.clickable { video.removeComment(c.id) }
+                            )
                         }
                     }
                 }
@@ -251,37 +326,125 @@ private fun CommentsPanel(postId: Long, account: AccountBridge, video: VideoBrid
     }
 
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Commentaires (${all.count { !it.deleted }})", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                "Commentaires (${all.count { !it.deleted }})",
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f)
+            )
             TextButton(onClick = onClose) { Text("✕") }
         }
+
         Divider(color = NColors.Hairline)
+
         LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp)) {
-            if (roots.isEmpty()) item { Text("Aucun commentaire. Soyez le premier !", color = NColors.Secondary, modifier = Modifier.padding(vertical = 12.dp)) }
+            if (roots.isEmpty()) {
+                item {
+                    Text(
+                        "Aucun commentaire. Soyez le premier !",
+                        color = NColors.Secondary,
+                        modifier = Modifier.padding(vertical = 12.dp)
+                    )
+                }
+            }
+
             items(roots, key = { it.id }) { c ->
                 Column {
                     CommentLine(c)
-                    visible.filter { it.parentId == c.id }.forEach { r -> Box(Modifier.padding(start = 42.dp)) { CommentLine(r) } }
+                    visible.filter { it.parentId == c.id }.forEach { r ->
+                        Box(Modifier.padding(start = 42.dp)) {
+                            CommentLine(r)
+                        }
+                    }
                 }
             }
         }
+
         Divider(color = NColors.Hairline)
-        val banner = editing?.let { "Modification du commentaire" } ?: replyTo?.let { "Réponse à ${name(it.authorId)}" }
+
+        val banner = editing?.let { "Modification du commentaire" }
+            ?: replyTo?.let { "Réponse à ${name(it.authorId)}" }
+
         if (banner != null) {
-            Row(Modifier.fillMaxWidth().background(NColors.Brand50).padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(banner, color = NColors.Brand700, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                TextButton(onClick = { replyTo = null; editing = null; text = "" }) { Text("Annuler") }
+            Row(
+                Modifier.fillMaxWidth()
+                    .background(NColors.Brand50)
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    banner,
+                    color = NColors.Brand700,
+                    fontSize = 12.sp,
+                    modifier = Modifier.weight(1f)
+                )
+
+                TextButton(onClick = {
+                    replyTo = null
+                    editing = null
+                    input = TextFieldValue()
+                }) {
+                    Text("Annuler")
+                }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(text, { text = it }, placeholder = { Text("Ajouter un commentaire…") }, singleLine = true, shape = RoundedCornerShape(24.dp), modifier = Modifier.weight(1f))
+
+        Row(
+            Modifier.fillMaxWidth().padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            OutlinedTextField(
+                value = input,
+                onValueChange = { input = it },
+                placeholder = { Text("Ajouter un commentaire…") },
+                singleLine = false,
+                minLines = 1,
+                maxLines = 5,
+                shape = RoundedCornerShape(24.dp),
+                modifier = Modifier.weight(1f).onPreviewKeyEvent { event ->
+                    if (event.type == KeyEventType.KeyDown && event.key == Key.Enter) {
+                        if (event.isShiftPressed) {
+                            val selection = input.selection
+                            val newText = input.text.replaceRange(
+                                selection.start,
+                                selection.end,
+                                "\n"
+                            )
+                            val cursor = selection.start + 1
+
+                            input = TextFieldValue(
+                                text = newText,
+                                selection = TextRange(cursor)
+                            )
+                        } else {
+                            submit()
+                        }
+
+                        true
+                    } else {
+                        false
+                    }
+                }
+            )
+
             Spacer(Modifier.width(8.dp))
-            Button(onClick = ::submit, enabled = text.isNotBlank(), shape = CircleShape, modifier = Modifier.size(48.dp), contentPadding = PaddingValues(0.dp)) {
+
+            Button(
+                onClick = ::submit,
+                enabled = input.text.isNotBlank(),
+                shape = CircleShape,
+                modifier = Modifier.size(48.dp),
+                contentPadding = PaddingValues(0.dp)
+            ) {
                 Text(if (editing != null) "✓" else "➤")
             }
         }
     }
 }
+
 
 /** Photo décodée si le fichier est une image (null pour une vidéo ou un fichier illisible). */
 private fun loadPhoto(path: String): ImageBitmap? {
